@@ -6,6 +6,10 @@ const _prodUrl = 'https://kurl-api.fromlost.com';
 const _apiUrlOverride = String.fromEnvironment('KURL_API_URL');
 const _localPort = 8787;
 
+// Identifies native builds to an API with APP_CLIENT_TOKEN set. Web builds are
+// recognised by Origin and leave this empty.
+const apiClientToken = String.fromEnvironment('KURL_CLIENT_TOKEN');
+
 String _localUrl() {
   if (kIsWeb) return 'http://localhost:$_localPort';
   if (defaultTargetPlatform == TargetPlatform.android) {

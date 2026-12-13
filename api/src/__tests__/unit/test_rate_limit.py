@@ -5,8 +5,8 @@ separate bucket for analytics events so they don't compete with writes.
 
 import json
 import sys
-from types import ModuleType
-from unittest.mock import patch
+from types import ModuleType, SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -26,7 +26,12 @@ _stub = ModuleType("workers")
 _stub.Response = _StubResponse
 sys.modules.setdefault("workers", _stub)
 
-from api.middleware.rate_limit import _buckets, _event_buckets, check_rate_limit  # noqa: E402
+from api.middleware.rate_limit import (  # noqa: E402
+    _buckets,
+    _event_buckets,
+    check_rate_limit,
+    check_shared_rate_limit,
+)
 
 
 def _req(ip: str | None = "1.1.1.1"):
@@ -173,3 +178,32 @@ class TestTrackedIpSweep:
             check_rate_limit(_req("3.3.3.3"), "POST", "/api/kurl")
 
             assert set(_buckets.keys()) == {"3.3.3.3"}
+
+
+def _limiter(**kwargs):
+    return SimpleNamespace(limit=AsyncMock(**kwargs))
+
+
+class TestSharedLimiter:
+    async def test_allows_and_keys_by_ip(self):
+        limiter = _limiter(return_value=SimpleNamespace(success=True))
+        assert await check_shared_rate_limit(_req("1.1.1.1"), "/api/kurl", limiter) is None
+        limiter.limit.assert_awaited_once_with(key="1.1.1.1")
+
+    async def test_blocks_when_over_limit(self):
+        limiter = _limiter(return_value=SimpleNamespace(success=False))
+        blocked = await check_shared_rate_limit(_req(), "/api/kurl", limiter)
+        assert blocked.status == 429
+        assert _body(blocked)["code"] == "RATE_LIMITED"
+
+    async def test_other_paths_skip_the_limiter(self):
+        limiter = _limiter()
+        assert await check_shared_rate_limit(_req(), "/api/events", limiter) is None
+        limiter.limit.assert_not_awaited()
+
+    async def test_unbound_limiter_is_skipped(self):
+        assert await check_shared_rate_limit(_req(), "/api/kurl", None) is None
+
+    async def test_limiter_fault_fails_open(self):
+        limiter = _limiter(side_effect=RuntimeError("down"))
+        assert await check_shared_rate_limit(_req(), "/api/kurl", limiter) is None

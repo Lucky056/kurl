@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'package:http/http.dart' as http;
+import 'package:kurl/app/config.dart';
 import 'package:kurl/models/kurl_result.dart';
 import 'package:kurl/services/api_base.dart';
 import 'package:kurl/services/api_exception.dart';
@@ -26,6 +27,7 @@ class ApiService {
       headers: {
         'Content-Type': 'application/json',
         if (token != null) 'Authorization': 'Bearer $token',
+        if (apiClientToken.isNotEmpty) 'X-Client-Token': apiClientToken,
       },
       body: jsonEncode({
         'url': url,
