@@ -9,12 +9,13 @@ self-invalidate on use.
 from utils.auth.jwt_token import sign, verify
 
 _EXPIRY_SECONDS = 60 * 60 * 24  # 24 hours
+_PURPOSE = "verify_email"
 
 
 def create_verification_token(user_uid: str, secret: str) -> str:
-    return sign({"sub": user_uid}, secret, _EXPIRY_SECONDS)
+    return sign({"sub": user_uid}, secret, _EXPIRY_SECONDS, _PURPOSE)
 
 
 def decode_verification_token(token: str, secret: str) -> str | None:
-    payload = verify(token, secret)
+    payload = verify(token, secret, _PURPOSE)
     return payload.get("sub") if payload else None

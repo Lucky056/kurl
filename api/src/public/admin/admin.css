@@ -69,6 +69,17 @@ a:hover { color: var(--accent); }
     margin-bottom: 16px;
     outline: none;
 }
+/* Kept in the layout so password managers can pair it with the key. */
+.login-card .login-username {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
 .login-card input:focus { border-color: var(--border-focus); }
 
 /* Buttons */

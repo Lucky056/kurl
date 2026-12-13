@@ -32,6 +32,11 @@ async function api(path) {
     }
 }
 
+// HTML-escapes a value for use in a render() template.
+function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+}
+
 function render(html) {
     document.getElementById('app').innerHTML = html;
     if (window.lucide) lucide.createIcons();
@@ -42,20 +47,23 @@ function render(html) {
 function renderLogin() {
     render(`
         <div class="login-wrapper">
-            <div class="login-card">
+            <form class="login-card" id="loginForm">
                 <h1>kurl</h1>
                 <div class="sub">admin console</div>
                 <div class="login-error" id="loginError">Invalid API key</div>
-                <input type="password" id="keyInput" placeholder="API key" autocomplete="off">
-                <button class="btn" style="width:100%" onclick="login()">
+                <input class="login-username" type="text" name="username" value="admin" autocomplete="username" tabindex="-1" aria-hidden="true">
+                <input type="password" id="keyInput" name="password" placeholder="API key" aria-label="API key" autocomplete="current-password" required>
+                <button type="submit" class="btn" style="width:100%">
                     <i data-lucide="log-in"></i> Enter
                 </button>
-            </div>
+            </form>
         </div>
     `);
-    const input = document.getElementById('keyInput');
-    input.focus();
-    input.addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+    document.getElementById('keyInput').focus();
+    document.getElementById('loginForm').addEventListener('submit', e => {
+        e.preventDefault();
+        login();
+    });
 }
 
 async function login() {
@@ -103,7 +111,7 @@ function rangeBtn(d, label) {
 }
 
 function statCard(label, value) {
-    return `<div class="stat-card"><div class="stat-value">${value ?? 0}</div><div class="stat-label">${label}</div></div>`;
+    return `<div class="stat-card"><div class="stat-value">${esc(value ?? 0)}</div><div class="stat-label">${label}</div></div>`;
 }
 
 function emptyRow(cols, msg) {
@@ -116,7 +124,7 @@ function matchQualityRows(rows) {
         const pct = r.total ? Math.round((r.exact / r.total) * 100) : 0;
         return `
             <tr>
-                <td>${r.platform}</td>
+                <td>${esc(r.platform)}</td>
                 <td class="num">${r.exact}</td>
                 <td class="num">${r.approx}</td>
                 <td class="num"><span class="exact-bar" style="width:${pct}%"></span>${pct}%</td>
@@ -126,7 +134,7 @@ function matchQualityRows(rows) {
 
 function topListRows(rows, keyA, keyB) {
     if (!rows || !rows.length) return emptyRow(2, 'No data');
-    return rows.map(r => `<tr><td>${r[keyA]}</td><td class="num">${r[keyB]}</td></tr>`).join('');
+    return rows.map(r => `<tr><td>${esc(r[keyA])}</td><td class="num">${r[keyB]}</td></tr>`).join('');
 }
 
 function approxRows(rows) {
@@ -136,8 +144,8 @@ function approxRows(rows) {
         const short = url.length > 60 ? url.slice(0, 60) + '…' : url;
         return `
             <tr>
-                <td><a href="${url}" target="_blank" rel="noopener">${short}</a></td>
-                <td>${r.platform}</td>
+                <td>${/^https?:/i.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(short)}</a>` : esc(short)}</td>
+                <td>${esc(r.platform)}</td>
                 <td class="num">${r.misses}</td>
             </tr>`;
     }).join('');
@@ -147,9 +155,9 @@ function recentRows(rows) {
     if (!rows || !rows.length) return emptyRow(4, 'No events');
     return rows.slice(0, 10).map(r => `
         <tr>
-            <td>${r.type}</td>
-            <td>${r.platform || '-'}</td>
-            <td>${r.via || '-'}</td>
+            <td>${esc(r.type)}</td>
+            <td>${esc(r.platform || '-')}</td>
+            <td>${esc(r.via || '-')}</td>
             <td class="num">${(r.createdAt || '').slice(0, 19).replace('T', ' ')}</td>
         </tr>`).join('');
 }

@@ -107,7 +107,7 @@ async def handle_callback(
     if linked_user_uid:
         user_uid = linked_user_uid
     else:
-        user_uid = await _resolve_user(p, db, provider_user_id, profile.get("email"))
+        user_uid = await _resolve_user(p, db, provider_user_id, profile)
 
     expires_at = (datetime.now(UTC) + timedelta(seconds=tokens.get("expires_in", 3600))).strftime(
         "%Y-%m-%dT%H:%M:%S.%fZ"
@@ -138,26 +138,29 @@ async def handle_callback(
     return p.redirect("connected", session_token)
 
 
-async def _resolve_user(p: OAuthProvider, db, provider_user_id: str, email: str | None) -> str:
-    """Find an existing kurl account for this provider identity, or create one."""
+async def _resolve_user(p: OAuthProvider, db, provider_user_id: str, profile: dict) -> str:
+    """Find an existing kurl account for this provider identity, or create one.
+    Matching by email needs the address verified by both the provider and kurl."""
     linked = await fetch_one(db, p.queries.GET_BY_PROVIDER_ID, provider_user_id)
     if linked:
         return linked["user_uid"]
 
-    async def _by_email():
-        return await fetch_one(db, user_queries.GET_BY_EMAIL, email) if (p.has_email and email) else None
-
-    if existing := await _by_email():
-        return existing["uid"]
+    email = profile.get("email") if p.has_email else None
+    email_verified = profile.get("email_verified") is True
+    existing = await fetch_one(db, user_queries.GET_BY_EMAIL, email) if email else None
+    if existing:
+        if email_verified and existing.get("email_verified_at"):
+            return existing["uid"]
+        # Address is taken but unproven -- keep the accounts separate.
+        email = None
 
     uid = gen_uid("USR")
     username = await unique_username(db)
     try:
-        await execute(db, user_queries.INSERT, *to_user_db_params(uid, email if p.has_email else None, username, None))
+        await execute(db, user_queries.INSERT, *to_user_db_params(uid, email, username, None))
+        if email and email_verified:
+            await execute(db, user_queries.UPDATE_EMAIL_VERIFIED, uid)
     except Exception as e:
-        # Rare race: another request just took this email -- use that account.
-        if existing := await _by_email():
-            return existing["uid"]
         logger.warning("Failed to create account for %s sign-in: %s", p.label, e)
         raise
     logger.info("Created account %s (%s) via %s sign-in", uid, username, p.label)
