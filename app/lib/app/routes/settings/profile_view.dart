@@ -35,20 +35,8 @@ class _ProfileViewState extends State<ProfileView> {
   @override
   void initState() {
     super.initState();
-    for (final provider in StreamingProvider.values) {
-      _loadStatus(provider);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _showReturnMessage(provider));
-    }
+    StreamingProvider.values.forEach(_loadStatus);
     WidgetsBinding.instance.addPostFrameCallback((_) => _showVerifyEmailMessage());
-  }
-
-  void _showReturnMessage(StreamingProvider provider) {
-    final param = Uri.base.queryParameters[provider.key];
-    if (param == null || !mounted) return;
-    showToast(
-      context,
-      param == 'connected' ? '${provider.label} connected' : '${provider.label} connection failed',
-    );
   }
 
   void _showVerifyEmailMessage() {

@@ -2,8 +2,36 @@ import 'package:flutter/material.dart';
 import 'package:kurl/app/routes/settings/auth_form.dart';
 import 'package:kurl/app/routes/settings/profile_view.dart';
 import 'package:kurl/app/routes/settings/reset_password_form.dart';
+import 'package:kurl/app/routes/settings/settings_style.dart';
+import 'package:kurl/models/streaming_provider.dart';
 import 'package:kurl/models/user.dart';
 import 'package:kurl/services/auth_service.dart';
+import 'package:kurl/utils/url_state.dart';
+
+// Lazy, so it runs once per page load. A deep link can mount this screen more
+// than once, and the provider's code only works once.
+final Future<String?> _streamingReturn = _finishStreamingAuth();
+
+/// Completes a streaming sign-in when the URL is a provider's return
+/// (?spotify=pending&code=...). Returns the message to show, if any.
+Future<String?> _finishStreamingAuth() async {
+  final params = Uri.base.queryParameters;
+  for (final provider in StreamingProvider.values) {
+    final status = params[provider.key];
+    if (status == null) continue;
+
+    updateUrlState(); // the code is single-use, so a refresh must not resend it
+    if (status == 'pending') {
+      try {
+        await AuthService.completeStreamingAuth(provider.key, params['code'] ?? '', params['state'] ?? '');
+        return '${provider.label} connected';
+      } catch (_) {
+      }
+    }
+    return '${provider.label} connection failed';
+  }
+  return null;
+}
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -23,9 +51,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _loadProfile() async {
-    // Sign in with Spotify hands back the token via the redirect URL, not storage.
-    final redirectToken = Uri.base.queryParameters['token'];
-    if (redirectToken != null) await AuthService.adoptSessionToken(redirectToken);
+    final returnMessage = await _streamingReturn;
 
     final verifyToken = Uri.base.queryParameters['verify'];
     if (verifyToken != null) {
@@ -41,6 +67,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _user = user;
         _loading = false;
       });
+      if (returnMessage != null) showToast(context, returnMessage);
     }
   }
 

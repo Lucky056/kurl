@@ -9,6 +9,7 @@ import 'package:kurl/services/api_client.dart';
 import 'package:kurl/services/api_exception.dart';
 
 const _tokenKey = 'kurl_session_token';
+const _handoffKey = 'kurl_signin_handoff';
 
 class AuthService {
   static String? _cachedToken;
@@ -104,10 +105,6 @@ class AuthService {
     await _authedSend('DELETE', '/api/kurls/$uid');
   }
 
-  /// Adopts a session token handed back on a streaming sign-in redirect
-  /// (?token=...) -- same storage path as signup/login.
-  static Future<void> adoptSessionToken(String token) => _saveToken(token);
-
   /// [provider] is the URL segment (spotify, soundcloud, google).
   static Future<StreamingAccount> streamingStatus(String provider) async {
     final data = await _authedGet('/api/auth/$provider');
@@ -126,7 +123,19 @@ class AuthService {
     );
     final json = jsonDecode(response.body);
     if (json['status'] == 'error') return null;
-    return json['data']?['url'];
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_handoffKey, json['data']['handoff']);
+    return json['data']['url'];
+  }
+
+  /// Finishes a sign-in or link from the [code] and [state] on the return URL.
+  /// Only works in the browser that started it, which holds the handoff.
+  static Future<void> completeStreamingAuth(String provider, String code, String state) async {
+    final prefs = await SharedPreferences.getInstance();
+    final handoff = prefs.getString(_handoffKey);
+    await prefs.remove(_handoffKey);
+    final data = await _post('/api/auth/$provider/callback', {'code': code, 'state': state, 'handoff': handoff});
+    if (data['token'] != null) await _saveToken(data['token']);
   }
 
   static Future<void> disconnectStreaming(String provider) async {

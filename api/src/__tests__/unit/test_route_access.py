@@ -74,10 +74,13 @@ _PUBLIC = {
     ("POST", "/api/auth/verify-email"),
     ("GET", "/api/auth/spotify/start"),
     ("GET", "/api/auth/spotify/callback"),
+    ("POST", "/api/auth/spotify/callback"),
     ("GET", "/api/auth/soundcloud/start"),
     ("GET", "/api/auth/soundcloud/callback"),
+    ("POST", "/api/auth/soundcloud/callback"),
     ("GET", "/api/auth/google/start"),
     ("GET", "/api/auth/google/callback"),
+    ("POST", "/api/auth/google/callback"),
 }
 
 _NO_KEY = {}
@@ -151,7 +154,7 @@ class TestSessionRoutes:
         [
             create_verification_token("USR_A", _SIGNING_KEY),
             create_reset_token("USR_A", None, _SIGNING_KEY),
-            create_oauth_state(_SIGNING_KEY, "USR_A"),
+            create_oauth_state(_SIGNING_KEY, "handoff", "USR_A"),
         ],
         ids=["verification", "reset", "oauth-state"],
     )
