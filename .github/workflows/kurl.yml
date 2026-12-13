@@ -124,8 +124,8 @@ jobs:
           echo "Testing GET /api/readyz (auth)..."
           curl -sS -H "$AUTH" "$WORKER_URL/api/readyz" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['status'] in ('ready','degraded'), f'Unexpected: {d}'; print('Readiness check passed')"
 
-          echo "Testing POST /api/kurl (public)..."
-          curl -sS -X POST -H "Content-Type: application/json" -d '{"url":"https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT","target_platform":"deezer"}' "$WORKER_URL/api/kurl" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['status']=='success', f'Unexpected: {d}'; print('Kurl endpoint passed')"
+          echo "Testing POST /api/kurl (API key)..."
+          curl -sS -X POST -H "$AUTH" -H "Content-Type: application/json" -d '{"url":"https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT","target_platform":"deezer"}' "$WORKER_URL/api/kurl" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['status']=='success', f'Unexpected: {d}'; print('Kurl endpoint passed')"
 
           echo "Testing auth enforcement (summary without key should 401)..."
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$WORKER_URL/api/events/summary")

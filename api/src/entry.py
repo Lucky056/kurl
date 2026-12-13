@@ -9,7 +9,8 @@ import time
 from workers import WorkerEntrypoint
 
 from api.middleware.auth import authenticate
-from api.middleware.rate_limit import check_rate_limit
+from api.middleware.client_guard import check_client
+from api.middleware.rate_limit import check_rate_limit, check_shared_rate_limit
 from api.router import resolve
 from clients import cache, email
 from utils.http.errors import ApiError
@@ -76,7 +77,13 @@ class Default(WorkerEntrypoint):
             if auth_error:
                 return auth_error
 
-            rate_error = check_rate_limit(request, method, path)
+            client_error = check_client(request, path, getattr(self.env, "APP_CLIENT_TOKEN", None), api_key)
+            if client_error:
+                return client_error
+
+            rate_error = check_rate_limit(request, method, path) or await check_shared_rate_limit(
+                request, path, getattr(self.env, "KURL_RATE_LIMITER", None)
+            )
             if rate_error:
                 return rate_error
 

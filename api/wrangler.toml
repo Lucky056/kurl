@@ -7,13 +7,27 @@ find_additional_modules = true
 [assets]
 directory = "src/public"
 
+# Self-hosting: replace id with the one from `pywrangler kv namespace create CACHE`.
 [[kv_namespaces]]
 binding = "CACHE"
 id = "6992aaa34a2b4899a4f43305bb5c63d5"
 
+# Per-IP limit on /api/kurl, counted per Cloudflare location. period must be 10 or 60.
+# namespace_id is any integer unique to the Cloudflare account.
+[[ratelimits]]
+name = "KURL_RATE_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+# Self-hosting: only used for account emails, remove for a resolver-only instance.
 [[send_email]]
 name = "EMAIL"
 
+# Self-hosting: only used for accounts and analytics. Replace database_id, or
+# remove for a resolver-only instance.
 [[d1_databases]]
 binding = "kurl"
 database_name = "kurl"

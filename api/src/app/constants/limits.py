@@ -5,6 +5,10 @@ RATE_LIMIT_WRITE_METHODS = {"POST", "PATCH", "DELETE"}
 RATE_LIMIT_MAX_REQUESTS = 10
 RATE_LIMIT_WINDOW_SECONDS = 60
 
+# Paths that spend platform API quota -- covered by the client guard and the
+# shared KURL_RATE_LIMITER binding (its limit lives in wrangler.toml).
+QUOTA_PATHS = {"/api/kurl"}
+
 # Above this many tracked IPs, sweep entries whose window aged out --
 # bounds dict growth on a long-lived isolate.
 RATE_LIMIT_MAX_TRACKED_IPS = 5000

@@ -2,6 +2,8 @@
 
 Base URL: `https://kurl-api.fromlost.com`
 
+The hosted instance is for the kurl apps only. Third-party apps should [self-host](../api/README.md#self-hosting).
+
 ## Authentication
 
 Protected endpoints require an API key via header:
@@ -13,7 +15,7 @@ X-API-Key: <key>
 |---|---|
 | `GET /`, `/api`, `/api/info`, `/api/healthz` | Public |
 | `POST /api/events` | Public |
-| `POST /api/kurl` | Public |
+| `POST /api/kurl` | Public, or known clients only when `APP_CLIENT_TOKEN` is set |
 | `GET /api/readyz` | API key |
 | `GET /api/events/summary` | API key |
 | `GET /api/events/approx-pairs` | API key |
@@ -22,6 +24,8 @@ X-API-Key: <key>
 ## `POST /api/kurl`
 
 The main endpoint - kurls a streaming URL to another platform.
+
+When `APP_CLIENT_TOKEN` is set, requests need an allowed web `Origin`, a matching `X-Client-Token` or the `X-API-Key`. Others get a 401 with code `CLIENT_NOT_ALLOWED`.
 
 **Request**
 ```json
@@ -285,4 +289,4 @@ Per-client readiness probe. Pings each configured platform client with a 5s time
 
 ## Rate limiting
 
-Write endpoints (POST, PATCH, DELETE) are limited to 10 requests per 60 seconds. `/api/events` is exempt.
+Write endpoints (POST, PATCH, DELETE) are limited to 10 requests per 60 seconds per IP. `/api/events` has its own limit of 60 per 60 seconds. `/api/kurl` also has a per-IP limit shared across Worker instances, set in `api/wrangler.toml`. Exceeding a limit returns a 429 with code `RATE_LIMITED`.

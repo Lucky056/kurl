@@ -8,9 +8,12 @@ SCRAPER_USER_AGENT = (
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
 
+# Web origins the client guard accepts when APP_CLIENT_TOKEN is set.
 ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
     "http://localhost:8080",
     "http://127.0.0.1:8080",
     "https://kurl-web.pages.dev",
@@ -23,6 +26,6 @@ EMAIL_FROM = "kurl@fromlost.com"
 CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-API-Key, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, X-API-Key, X-Client-Token, Authorization",
     "Access-Control-Allow-Credentials": "true",
 }
