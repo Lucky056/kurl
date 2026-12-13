@@ -4,15 +4,9 @@ Restricts quota-spending endpoints to known clients when APP_CLIENT_TOKEN is
 set. Unset leaves them public (local dev, open self-hosted instances).
 """
 
-import hmac
-
 from app.constants import ALLOWED_ORIGINS, QUOTA_PATHS
+from utils.auth.secrets_match import secrets_match
 from utils.http.response import json_error
-
-
-def _matches(value: str | None, expected: str | None) -> bool:
-    # Bytes, since compare_digest raises on non-ASCII strings.
-    return bool(value and expected) and hmac.compare_digest(value.strip().encode(), expected.encode())
 
 
 def check_client(request, path: str, client_token: str | None, api_key: str | None):
@@ -22,8 +16,8 @@ def check_client(request, path: str, client_token: str | None, api_key: str | No
     headers = request.headers
     if (
         headers.get("Origin") in ALLOWED_ORIGINS
-        or _matches(headers.get("X-Client-Token"), client_token)
-        or _matches(headers.get("X-API-Key"), api_key)
+        or secrets_match(headers.get("X-Client-Token"), client_token)
+        or secrets_match(headers.get("X-API-Key"), api_key)
     ):
         return None
 
