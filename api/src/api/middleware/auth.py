@@ -3,8 +3,7 @@ Auth Middleware
 API key validation for protected endpoints.
 """
 
-import hmac
-
+from utils.auth.secrets_match import secrets_match
 from utils.http.response import json_error
 
 PUBLIC_PATHS = {
@@ -60,7 +59,7 @@ def authenticate(request, path: str, api_key: str | None):
     if not token:
         return json_error("Authentication required.", 401, code="AUTH_REQUIRED")
 
-    if not hmac.compare_digest(token, api_key):
+    if not secrets_match(token, api_key):
         return json_error("Invalid API key.", 401, code="AUTH_INVALID")
 
     return None
