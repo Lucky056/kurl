@@ -5,6 +5,8 @@ both anonymous (find-or-create) and linked (an existing session) modes.
 
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 from api.controllers.oauth import spotify_auth_controller
 from utils.auth.oauth_state import create_oauth_state
 
@@ -148,7 +150,8 @@ class TestHandleCallback:
         args = execute_mock.await_args.args
         assert args[-7] == "USR_EXISTING"
 
-    async def test_signs_in_to_an_existing_account_matched_by_email(self):
+    @pytest.mark.parametrize("provider_verified, verified_at", [(True, None), (False, "2026-01-01"), (None, "2026-01-01")])
+    async def test_unproven_email_match_gets_a_separate_account(self, provider_verified, verified_at):
         execute_mock = AsyncMock()
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
@@ -158,17 +161,20 @@ class TestHandleCallback:
                 AsyncMock(return_value={"access_token": "at", "refresh_token": "rt", "expires_in": 3600}),
             ), patch(
                 "api.controllers.oauth.spotify_auth_controller.spotify_oauth_client.fetch_profile",
-                AsyncMock(return_value={"id": "spotify_uid", "display_name": "Jane", "email": "jane@b.com"}),
+                AsyncMock(return_value={"id": "spotify_uid", "display_name": "Jane", "email": "jane@b.com", "email_verified": provider_verified}),
             ), patch(
                 "api.controllers.oauth.oauth_signin.fetch_one",
-                _fetch_one_stub(by_email={"uid": "USR_BY_EMAIL"}),
+                _fetch_one_stub(by_email={"uid": "USR_BY_EMAIL", "email_verified_at": verified_at}),
+            ), patch(
+                "api.controllers.oauth.oauth_signin.unique_username", AsyncMock(return_value="brave-otter")
             ), patch("api.controllers.oauth.oauth_signin.execute", execute_mock):
                 url = await spotify_auth_controller.handle_callback(
                     db=object(), code="a-code", state=state, error=None
                 )
         assert url.startswith("https://kurl.fromlost.com/settings?spotify=connected&token=")
-        args = execute_mock.await_args.args
-        assert args[-7] == "USR_BY_EMAIL"
+        # New row leaves the taken address alone, and the link goes to the new account.
+        assert execute_mock.await_args_list[0].args[-3:] == (None, "brave-otter", None)
+        assert execute_mock.await_args.args[-7] != "USR_BY_EMAIL"
 
     async def test_creates_a_new_account_when_no_match_found(self):
         execute_mock = AsyncMock()

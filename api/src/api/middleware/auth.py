@@ -48,9 +48,6 @@ def authenticate(request, path: str, api_key: str | None):
     ):
         return None
 
-    if not api_key:
-        return None
-
     token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
 
     if not token:
