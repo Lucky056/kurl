@@ -179,6 +179,11 @@ async def _spotify_callback(db, request, **kwargs):
     return await spotify_auth_routes.callback(db, request)
 
 
+@route("POST", "/api/auth/spotify/callback")
+async def _spotify_complete(db, request, **kwargs):
+    return await spotify_auth_routes.complete(db, request)
+
+
 @route("DELETE", "/api/auth/spotify")
 async def _spotify_disconnect(db, request, **kwargs):
     return await spotify_auth_routes.disconnect(db, request)
@@ -202,6 +207,11 @@ async def _soundcloud_callback(db, request, **kwargs):
     return await soundcloud_auth_routes.callback(db, request)
 
 
+@route("POST", "/api/auth/soundcloud/callback")
+async def _soundcloud_complete(db, request, **kwargs):
+    return await soundcloud_auth_routes.complete(db, request)
+
+
 @route("DELETE", "/api/auth/soundcloud")
 async def _soundcloud_disconnect(db, request, **kwargs):
     return await soundcloud_auth_routes.disconnect(db, request)
@@ -223,6 +233,11 @@ async def _google_start(db, request, **kwargs):
 @route("GET", "/api/auth/google/callback")
 async def _google_callback(db, request, **kwargs):
     return await google_auth_routes.callback(db, request)
+
+
+@route("POST", "/api/auth/google/callback")
+async def _google_complete(db, request, **kwargs):
+    return await google_auth_routes.complete(db, request)
 
 
 @route("DELETE", "/api/auth/google")

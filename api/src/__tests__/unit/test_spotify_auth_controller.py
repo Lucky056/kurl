@@ -10,6 +10,12 @@ import pytest
 from api.controllers.oauth import spotify_auth_controller
 from utils.auth.oauth_state import create_oauth_state
 
+_HANDOFF = "browser-handoff"
+
+
+def _completion(state):
+    return {"code": "a-code", "state": state, "handoff": _HANDOFF}
+
 
 def _configured_settings(mock_settings):
     mock_settings.SPOTIFY_CLIENT_ID = "client-id"
@@ -50,12 +56,12 @@ class TestBuildAuthorizeUrl:
             mock_settings.SPOTIFY_CLIENT_ID = None
             mock_settings.SPOTIFY_CLIENT_SECRET = None
             mock_settings.SPOTIFY_REDIRECT_URI = None
-            assert spotify_auth_controller.build_authorize_url(None) is None
+            assert spotify_auth_controller.build_authorize_url(None, _HANDOFF) is None
 
     def test_returns_url_without_state_subject_when_anonymous(self):
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
-            url = spotify_auth_controller.build_authorize_url(None)
+            url = spotify_auth_controller.build_authorize_url(None, _HANDOFF)
         assert url is not None
         assert url.startswith("https://accounts.spotify.com/authorize?")
         assert "client_id=client-id" in url
@@ -64,46 +70,40 @@ class TestBuildAuthorizeUrl:
     def test_returns_url_when_linking_an_existing_session(self):
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
-            url = spotify_auth_controller.build_authorize_url("USR_X")
+            url = spotify_auth_controller.build_authorize_url("USR_X", _HANDOFF)
         assert url is not None
         assert "state=" in url
 
 
-class TestHandleCallback:
-    async def test_redirects_with_error_when_code_or_state_missing(self):
+class TestSignIn:
+    def test_redirects_with_error_when_code_or_state_missing(self):
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
-            url = await spotify_auth_controller.handle_callback(db=object(), code=None, state=None, error=None)
+            url = spotify_auth_controller.callback_redirect(code=None, state=None, error=None)
         assert url == "https://kurl.fromlost.com/settings?spotify=error"
 
-    async def test_redirects_with_error_when_spotify_reports_one(self):
+    def test_redirects_with_error_when_spotify_reports_one(self):
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
-            url = await spotify_auth_controller.handle_callback(
-                db=object(), code=None, state=None, error="access_denied"
-            )
+            url = spotify_auth_controller.callback_redirect(code=None, state=None, error="access_denied")
         assert url == "https://kurl.fromlost.com/settings?spotify=error"
 
-    async def test_redirects_with_error_when_state_invalid(self):
+    async def test_fails_when_state_invalid(self):
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
-            url = await spotify_auth_controller.handle_callback(
-                db=object(), code="a-code", state="garbage", error=None
-            )
-        assert url == "https://kurl.fromlost.com/settings?spotify=error"
+            result = await spotify_auth_controller.complete_signin(object(), _completion("garbage"))
+        assert result["code"] == "SIGN_IN_FAILED"
 
-    async def test_redirects_with_error_when_token_exchange_fails(self):
+    async def test_fails_when_token_exchange_fails(self):
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
-            state = create_oauth_state("test-secret")
+            state = create_oauth_state("test-secret", _HANDOFF)
             with patch(
                 "api.controllers.oauth.spotify_auth_controller.spotify_oauth_client.exchange_code",
                 AsyncMock(side_effect=RuntimeError("spotify unavailable")),
             ):
-                url = await spotify_auth_controller.handle_callback(
-                    db=object(), code="a-code", state=state, error=None
-                )
-        assert url == "https://kurl.fromlost.com/settings?spotify=error"
+                result = await spotify_auth_controller.complete_signin(object(), _completion(state))
+        assert result["code"] == "SIGN_IN_FAILED"
 
     async def test_links_to_existing_session_when_state_carries_a_subject(self):
         """Linked mode -- the state came from an already-signed-in session,
@@ -111,7 +111,7 @@ class TestHandleCallback:
         execute_mock = AsyncMock()
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
-            state = create_oauth_state("test-secret", user_uid="USR_LINKED")
+            state = create_oauth_state("test-secret", _HANDOFF, user_uid="USR_LINKED")
             with patch(
                 "api.controllers.oauth.spotify_auth_controller.spotify_oauth_client.exchange_code",
                 AsyncMock(return_value={"access_token": "at", "refresh_token": "rt", "expires_in": 3600}),
@@ -119,11 +119,9 @@ class TestHandleCallback:
                 "api.controllers.oauth.spotify_auth_controller.spotify_oauth_client.fetch_profile",
                 AsyncMock(return_value={"id": "spotify_uid", "display_name": "Jane"}),
             ), patch("api.controllers.oauth.oauth_signin.execute", execute_mock):
-                url = await spotify_auth_controller.handle_callback(
-                    db=object(), code="a-code", state=state, error=None
-                )
+                result = await spotify_auth_controller.complete_signin(object(), _completion(state))
         # Already had a session -- no new token minted or handed back.
-        assert url == "https://kurl.fromlost.com/settings?spotify=connected"
+        assert result["data"] == {}
         execute_mock.assert_awaited_once()
         args = execute_mock.await_args.args
         assert args[-7] == "USR_LINKED"
@@ -132,7 +130,7 @@ class TestHandleCallback:
         execute_mock = AsyncMock()
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
-            state = create_oauth_state("test-secret")
+            state = create_oauth_state("test-secret", _HANDOFF)
             with patch(
                 "api.controllers.oauth.spotify_auth_controller.spotify_oauth_client.exchange_code",
                 AsyncMock(return_value={"access_token": "at", "refresh_token": "rt", "expires_in": 3600}),
@@ -143,10 +141,8 @@ class TestHandleCallback:
                 "api.controllers.oauth.oauth_signin.fetch_one",
                 _fetch_one_stub(by_spotify_user_id={"user_uid": "USR_EXISTING"}),
             ), patch("api.controllers.oauth.oauth_signin.execute", execute_mock):
-                url = await spotify_auth_controller.handle_callback(
-                    db=object(), code="a-code", state=state, error=None
-                )
-        assert url.startswith("https://kurl.fromlost.com/settings?spotify=connected&token=")
+                result = await spotify_auth_controller.complete_signin(object(), _completion(state))
+        assert result["data"]["token"]
         args = execute_mock.await_args.args
         assert args[-7] == "USR_EXISTING"
 
@@ -155,7 +151,7 @@ class TestHandleCallback:
         execute_mock = AsyncMock()
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
-            state = create_oauth_state("test-secret")
+            state = create_oauth_state("test-secret", _HANDOFF)
             with patch(
                 "api.controllers.oauth.spotify_auth_controller.spotify_oauth_client.exchange_code",
                 AsyncMock(return_value={"access_token": "at", "refresh_token": "rt", "expires_in": 3600}),
@@ -168,10 +164,8 @@ class TestHandleCallback:
             ), patch(
                 "api.controllers.oauth.oauth_signin.unique_username", AsyncMock(return_value="brave-otter")
             ), patch("api.controllers.oauth.oauth_signin.execute", execute_mock):
-                url = await spotify_auth_controller.handle_callback(
-                    db=object(), code="a-code", state=state, error=None
-                )
-        assert url.startswith("https://kurl.fromlost.com/settings?spotify=connected&token=")
+                result = await spotify_auth_controller.complete_signin(object(), _completion(state))
+        assert result["data"]["token"]
         # New row leaves the taken address alone, and the link goes to the new account.
         assert execute_mock.await_args_list[0].args[-3:] == (None, "brave-otter", None)
         assert execute_mock.await_args.args[-7] != "USR_BY_EMAIL"
@@ -180,7 +174,7 @@ class TestHandleCallback:
         execute_mock = AsyncMock()
         with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
             _configured_settings(mock_settings)
-            state = create_oauth_state("test-secret")
+            state = create_oauth_state("test-secret", _HANDOFF)
             with patch(
                 "api.controllers.oauth.spotify_auth_controller.spotify_oauth_client.exchange_code",
                 AsyncMock(return_value={"access_token": "at", "refresh_token": "rt", "expires_in": 3600}),
@@ -192,10 +186,8 @@ class TestHandleCallback:
             ), patch(
                 "api.controllers.oauth.oauth_signin.unique_username", AsyncMock(return_value="brave-otter")
             ), patch("api.controllers.oauth.oauth_signin.execute", execute_mock):
-                url = await spotify_auth_controller.handle_callback(
-                    db=object(), code="a-code", state=state, error=None
-                )
-        assert url.startswith("https://kurl.fromlost.com/settings?spotify=connected&token=")
+                result = await spotify_auth_controller.complete_signin(object(), _completion(state))
+        assert result["data"]["token"]
         # First execute call creates the user row, second upserts the Spotify link.
         assert execute_mock.await_count == 2
         create_user_args = execute_mock.await_args_list[0].args

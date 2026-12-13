@@ -30,12 +30,16 @@ def is_configured() -> bool:
     return oauth_signin.is_configured(PROVIDER)
 
 
-def build_authorize_url(user_uid: str | None) -> str | None:
-    return oauth_signin.build_authorize_url(PROVIDER, user_uid)
+def build_authorize_url(user_uid: str | None, handoff: str) -> str | None:
+    return oauth_signin.build_authorize_url(PROVIDER, user_uid, handoff)
 
 
-async def handle_callback(db, code: str | None, state: str | None, error: str | None) -> str:
-    return await oauth_signin.handle_callback(PROVIDER, db, code, state, error)
+def callback_redirect(code: str | None, state: str | None, error: str | None) -> str:
+    return oauth_signin.callback_redirect(PROVIDER, code, state, error)
+
+
+async def complete_signin(db, data: dict) -> dict:
+    return await oauth_signin.complete_signin(PROVIDER, db, data)
 
 
 async def get_linked_account(db, user_uid: str) -> dict:

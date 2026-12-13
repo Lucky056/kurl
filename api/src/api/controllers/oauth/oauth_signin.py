@@ -12,6 +12,7 @@ from app.config import settings
 from db.db import execute, fetch_one
 from db.queries import users as user_queries
 from models.user import to_db_params as to_user_db_params
+from utils.api_result import error_result
 from utils.auth.kurlname import unique_username
 from utils.auth.oauth_redirect import app_redirect
 from utils.auth.oauth_state import create_oauth_state, verify_oauth_state
@@ -40,8 +41,8 @@ class OAuthProvider:
     def _setting(self, suffix: str):
         return getattr(settings, f"{self.settings_prefix}_{suffix}")
 
-    def redirect(self, status: str, token: str | None = None) -> str:
-        return app_redirect(self._setting("APP_REDIRECT_URL"), self.key, status, token)
+    def redirect(self, status: str, **params: str) -> str:
+        return app_redirect(self._setting("APP_REDIRECT_URL"), self.key, status, **params)
 
 
 def is_configured(p: OAuthProvider) -> bool:
@@ -52,33 +53,40 @@ def is_configured(p: OAuthProvider) -> bool:
     )
 
 
-def build_authorize_url(p: OAuthProvider, user_uid: str | None) -> str | None:
+def build_authorize_url(p: OAuthProvider, user_uid: str | None, handoff: str) -> str | None:
     if not is_configured(p):
         return None
     client_id = p._setting("CLIENT_ID")
     redirect_uri = p._setting("REDIRECT_URI")
     if p.uses_pkce:
         verifier, challenge = p.client.generate_pkce_pair()
-        state = create_oauth_state(settings.SESSION_SECRET, user_uid, verifier=verifier)
+        state = create_oauth_state(settings.SESSION_SECRET, handoff, user_uid, verifier=verifier)
         return p.client.build_authorize_url(client_id, redirect_uri, state, challenge)
-    state = create_oauth_state(settings.SESSION_SECRET, user_uid)
+    state = create_oauth_state(settings.SESSION_SECRET, handoff, user_uid)
     return p.client.build_authorize_url(client_id, redirect_uri, state)
 
 
-async def handle_callback(
-    p: OAuthProvider, db, code: str | None, state: str | None, error: str | None
-) -> str:
-    """Returns the URL to redirect the browser to -- errors become a query
-    param on the redirect, not an API error response. Success also carries
-    a session token so a new anonymous sign-in is picked up by the app."""
+def callback_redirect(p: OAuthProvider, code: str | None, state: str | None, error: str | None) -> str:
+    """Returns the app URL to redirect the browser to. Nothing is signed in
+    yet -- the app passes the code and state back with its handoff."""
     if error or not code or not state:
         logger.warning("%s callback missing code/state or carrying an error: %s", p.label, error)
         return p.redirect("error")
+    return p.redirect("pending", code=code, state=state)
 
-    valid, linked_user_uid, code_verifier = verify_oauth_state(state, settings.SESSION_SECRET)
-    if not valid or (p.uses_pkce and not code_verifier):
-        logger.warning("%s callback state failed verification (expired, tampered, or no PKCE verifier)", p.label)
-        return p.redirect("error")
+
+async def complete_signin(p: OAuthProvider, db, data: dict) -> dict:
+    """Exchanges the provider code for a session token, or links the account
+    when the state carries a user. Needs the handoff from the same browser."""
+    failed = error_result("SIGN_IN_FAILED", f"{p.label} sign-in failed or expired. Try again.")
+    code, state, handoff = (str(data.get(k) or "") for k in ("code", "state", "handoff"))
+
+    valid, linked_user_uid, code_verifier = verify_oauth_state(state, settings.SESSION_SECRET, handoff)
+    if not code or not valid or (p.uses_pkce and not code_verifier):
+        logger.warning(
+            "%s sign-in state rejected (expired, tampered, other browser, or no PKCE verifier)", p.label
+        )
+        return failed
 
     try:
         if p.uses_pkce:
@@ -96,12 +104,12 @@ async def handle_callback(
         profile = await p.client.fetch_profile(tokens["access_token"])
     except Exception as e:
         logger.warning("%s OAuth exchange failed: %s", p.label, e)
-        return p.redirect("error")
+        return failed
 
     provider_user_id = profile.get(p.profile_id_key)
     if not provider_user_id:
         logger.warning("%s profile had no %s", p.label, p.profile_id_key)
-        return p.redirect("error")
+        return failed
     provider_user_id = str(provider_user_id)
 
     if linked_user_uid:
@@ -131,11 +139,12 @@ async def handle_callback(
         )
     except Exception as e:
         logger.warning("%s account upsert failed for %s: %s", p.label, user_uid, e)
-        return p.redirect("error")
+        return failed
     logger.info("Linked %s account %s for %s", p.label, provider_user_id, user_uid)
 
-    session_token = None if linked_user_uid else create_session_token(user_uid, settings.SESSION_SECRET)
-    return p.redirect("connected", session_token)
+    # Link mode already has a session, so no new token is handed back.
+    result = {} if linked_user_uid else {"token": create_session_token(user_uid, settings.SESSION_SECRET)}
+    return {"status": "success", "message": f"{p.label} connected.", "data": result}
 
 
 async def _resolve_user(p: OAuthProvider, db, provider_user_id: str, profile: dict) -> str:

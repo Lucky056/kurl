@@ -23,5 +23,9 @@ async def callback(db, request):
     return await _oauth.callback(_controller, db, request)
 
 
+async def complete(db, request):
+    return await _oauth.complete(_controller, db, request)
+
+
 async def disconnect(db, request):
     return await _oauth.disconnect(_controller, _LABEL, db, request)
