@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:kurl/models/kurl_history_item.dart';
@@ -27,6 +28,12 @@ class AuthService {
     _cachedToken = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
+  }
+
+  /// Signs out every device, including this one.
+  static Future<void> logoutAll() async {
+    await _authedSend('POST', '/api/auth/logout-all');
+    await logout();
   }
 
   static Future<KurlUser> signup(String email, String password) async {
@@ -74,6 +81,9 @@ class AuthService {
     );
     final json = jsonDecode(response.body);
     throwIfError(json, response.statusCode);
+    // A password change signs out every other session and renews this one.
+    final renewed = json['data']['token'];
+    if (renewed != null) await _saveToken(renewed);
     return KurlUser.fromJson(json['data']);
   }
 
@@ -118,7 +128,7 @@ class AuthService {
     final token = results[0];
     final base = results[1]!;
     final response = await http.get(
-      Uri.parse('$base/api/auth/$provider/start'),
+      Uri.parse('$base/api/auth/$provider/start${kIsWeb ? '' : '?client=native'}'),
       headers: {if (token != null) 'Authorization': 'Bearer $token'},
     );
     final json = jsonDecode(response.body);
@@ -129,7 +139,7 @@ class AuthService {
   }
 
   /// Finishes a sign-in or link from the [code] and [state] on the return URL.
-  /// Only works in the browser that started it, which holds the handoff.
+  /// Only works in the browser or app that started it, which holds the handoff.
   static Future<void> completeStreamingAuth(String provider, String code, String state) async {
     final prefs = await SharedPreferences.getInstance();
     final handoff = prefs.getString(_handoffKey);

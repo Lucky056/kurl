@@ -5,6 +5,7 @@ Tests for api.controllers.auth_controller -- signup, login, profile updates.
 from unittest.mock import AsyncMock, patch
 
 from api.controllers import auth_controller
+from utils.auth.session import verify_session_token
 
 
 def _fetch_one_stub(by_email=None, by_username=None, by_uid=None):
@@ -205,8 +206,31 @@ class TestUpdateProfile:
         assert result["status"] == "error"
         assert result["code"] == "WEAK_PASSWORD"
 
-    async def test_updates_password(self):
+    async def test_password_change_renews_this_session(self):
         execute_mock = AsyncMock()
+        stub = _fetch_one_stub(
+            by_uid={
+                "uid": "USR_X",
+                "email": "a@b.com",
+                "username": "my-name",
+                "preferred_platform": None,
+                "session_version": 4,
+                "created_at": "2026-01-01T00:00:00.000Z",
+            }
+        )
+        with patch("api.controllers.auth_controller.execute", execute_mock), patch(
+            "api.controllers.auth_controller.fetch_one", stub
+        ), patch("api.controllers.auth_controller.settings") as mock_settings:
+            mock_settings.SESSION_SECRET = "test-secret"
+            result = await auth_controller.update_profile(
+                db=object(), user_uid="USR_X", data={"password": "longenough"}
+            )
+        assert result["status"] == "success"
+        execute_mock.assert_awaited_once()
+        assert "session_version + 1" in execute_mock.await_args.args[1]
+        assert verify_session_token(result["data"]["token"], "test-secret") == ("USR_X", 4)
+
+    async def test_other_updates_return_no_token(self):
         stub = _fetch_one_stub(
             by_uid={
                 "uid": "USR_X",
@@ -216,14 +240,19 @@ class TestUpdateProfile:
                 "created_at": "2026-01-01T00:00:00.000Z",
             }
         )
-        with patch("api.controllers.auth_controller.execute", execute_mock), patch(
+        with patch("api.controllers.auth_controller.execute", AsyncMock()), patch(
             "api.controllers.auth_controller.fetch_one", stub
         ):
-            result = await auth_controller.update_profile(
-                db=object(), user_uid="USR_X", data={"password": "longenough"}
-            )
+            result = await auth_controller.update_profile(object(), "USR_X", {"notifyEmail": False})
+        assert "token" not in result["data"]
+
+    async def test_logout_all_revokes_every_session(self):
+        execute_mock = AsyncMock()
+        with patch("api.controllers.auth_controller.execute", execute_mock):
+            result = await auth_controller.logout_all(object(), "USR_X")
         assert result["status"] == "success"
-        execute_mock.assert_awaited_once()
+        assert "session_version + 1" in execute_mock.await_args.args[1]
+        assert execute_mock.await_args.args[2] == "USR_X"
 
     async def test_rejects_invalid_email(self):
         result = await auth_controller.update_profile(db=object(), user_uid="USR_X", data={"email": "not-an-email"})

@@ -49,7 +49,7 @@ async def signup(db, data: dict) -> dict:
     await execute(db, queries.INSERT, *to_db_params(uid, email, username, hash_password(password)))
     await _send_verification_email(uid, email)
 
-    token = create_session_token(uid, settings.SESSION_SECRET)
+    token = create_session_token({"uid": uid}, settings.SESSION_SECRET)
     logger.info("Signed up: %s (%s)", uid, username)
     return {
         "status": "success",
@@ -76,7 +76,7 @@ async def login(db, data: dict) -> dict:
     if not row or not verify_password(password, row["password_hash"]):
         return error_result("INVALID_CREDENTIALS", "Invalid email or password.")
 
-    token = create_session_token(row["uid"], settings.SESSION_SECRET)
+    token = create_session_token(row, settings.SESSION_SECRET)
     logger.info("Logged in: %s", row["uid"])
     return {
         "status": "success",
@@ -116,7 +116,9 @@ async def reset_password(db, data: dict) -> dict:
         return error_result("INVALID_TOKEN", "Reset link is invalid or expired.")
 
     await execute(db, queries.UPDATE_PASSWORD, hash_password(password), uid)
-    token = create_session_token(uid, settings.SESSION_SECRET)
+    # Read again for the raised session_version, so only this session survives.
+    row = await fetch_one(db, queries.GET_BY_UID, uid)
+    token = create_session_token(row, settings.SESSION_SECRET)
     logger.info("Password reset for %s", uid)
     return {
         "status": "success",
@@ -151,6 +153,12 @@ async def resend_verification(db, user_uid: str) -> dict:
     return {"status": "success", "message": "Verification email sent."}
 
 
+async def logout_all(db, user_uid: str) -> dict:
+    await execute(db, queries.REVOKE_SESSIONS, user_uid)
+    logger.info("Signed out every session for %s", user_uid)
+    return {"status": "success", "message": "Signed out everywhere.", "data": {}}
+
+
 async def get_me(db, user_uid: str) -> dict:
     row = await fetch_one(db, queries.GET_BY_UID, user_uid)
     if not row:
@@ -161,7 +169,8 @@ async def get_me(db, user_uid: str) -> dict:
 
 
 async def update_profile(db, user_uid: str, data: dict) -> dict:
-    """Partial update -- applies whichever of email/username/preferredPlatform/notifyEmail/password are present."""
+    """Partial update -- applies whichever of email/username/preferredPlatform/notifyEmail/password are present.
+    A password change signs out every session, so it returns a new token for this one."""
     if "email" in data:
         email = normalise_email(data.get("email"))
         if not email or "@" not in email:
@@ -212,4 +221,7 @@ async def update_profile(db, user_uid: str, data: dict) -> dict:
         logger.info("Updated notify_email for %s: %s", user_uid, enabled)
 
     row = await fetch_one(db, queries.GET_BY_UID, user_uid)
-    return {"status": "success", "message": "Profile updated.", "data": public_user(row)}
+    user = public_user(row)
+    if "password" in data:
+        user["token"] = create_session_token(row, settings.SESSION_SECRET)
+    return {"status": "success", "message": "Profile updated.", "data": user}

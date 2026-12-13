@@ -13,7 +13,7 @@ _ERROR_STATUS = {"SIGN_IN_FAILED": 400}
 
 
 async def status(controller, db, request):
-    user_uid, error = require_session(request)
+    user_uid, error = await require_session(db, request)
     if error:
         return error
     account = await controller.get_linked_account(db, user_uid)
@@ -22,10 +22,11 @@ async def status(controller, db, request):
 
 async def start(controller, label, code, db, request):
     # No session required -- full sign-in when absent, link mode when present.
-    user_uid = get_session_user_uid(request)
-    # Kept by the app and never put in a URL -- only this browser can finish.
+    user_uid = await get_session_user_uid(db, request)
+    native = parse_qs(urlparse(str(request.url)).query).get("client") == ["native"]
+    # Kept by the app and never put in a URL -- only this browser or device can finish.
     handoff = secrets.token_urlsafe(32)
-    url = controller.build_authorize_url(user_uid, handoff)
+    url = controller.build_authorize_url(user_uid, handoff, native)
     if not url:
         return json_error(f"{label} sign-in is not configured.", 503, code=code)
     return json_response({"status": "success", "data": {"url": url, "handoff": handoff}})
@@ -45,7 +46,7 @@ async def complete(controller, db, request):
 
 
 async def disconnect(controller, label, db, request):
-    user_uid, error = require_session(request)
+    user_uid, error = await require_session(db, request)
     if error:
         return error
     await controller.disconnect(db, user_uid)

@@ -9,13 +9,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.config import settings
+from app.constants import NATIVE_APP_REDIRECT_URL
 from db.db import execute, fetch_one
 from db.queries import users as user_queries
 from models.user import to_db_params as to_user_db_params
 from utils.api_result import error_result
 from utils.auth.kurlname import unique_username
 from utils.auth.oauth_redirect import app_redirect
-from utils.auth.oauth_state import create_oauth_state, verify_oauth_state
+from utils.auth.oauth_state import create_oauth_state, is_native_state, verify_oauth_state
 from utils.auth.session import create_session_token
 from utils.auth.token_crypto import encrypt_token
 from utils.logging import get_logger
@@ -41,8 +42,9 @@ class OAuthProvider:
     def _setting(self, suffix: str):
         return getattr(settings, f"{self.settings_prefix}_{suffix}")
 
-    def redirect(self, status: str, **params: str) -> str:
-        return app_redirect(self._setting("APP_REDIRECT_URL"), self.key, status, **params)
+    def redirect(self, status: str, native: bool, **params: str) -> str:
+        base_url = NATIVE_APP_REDIRECT_URL if native else self._setting("APP_REDIRECT_URL")
+        return app_redirect(base_url, self.key, status, **params)
 
 
 def is_configured(p: OAuthProvider) -> bool:
@@ -53,26 +55,27 @@ def is_configured(p: OAuthProvider) -> bool:
     )
 
 
-def build_authorize_url(p: OAuthProvider, user_uid: str | None, handoff: str) -> str | None:
+def build_authorize_url(p: OAuthProvider, user_uid: str | None, handoff: str, native: bool = False) -> str | None:
     if not is_configured(p):
         return None
     client_id = p._setting("CLIENT_ID")
     redirect_uri = p._setting("REDIRECT_URI")
     if p.uses_pkce:
         verifier, challenge = p.client.generate_pkce_pair()
-        state = create_oauth_state(settings.SESSION_SECRET, handoff, user_uid, verifier=verifier)
+        state = create_oauth_state(settings.SESSION_SECRET, handoff, user_uid, verifier=verifier, native=native)
         return p.client.build_authorize_url(client_id, redirect_uri, state, challenge)
-    state = create_oauth_state(settings.SESSION_SECRET, handoff, user_uid)
+    state = create_oauth_state(settings.SESSION_SECRET, handoff, user_uid, native=native)
     return p.client.build_authorize_url(client_id, redirect_uri, state)
 
 
 def callback_redirect(p: OAuthProvider, code: str | None, state: str | None, error: str | None) -> str:
     """Returns the app URL to redirect the browser to. Nothing is signed in
     yet -- the app passes the code and state back with its handoff."""
+    native = is_native_state(state or "", settings.SESSION_SECRET)
     if error or not code or not state:
         logger.warning("%s callback missing code/state or carrying an error: %s", p.label, error)
-        return p.redirect("error")
-    return p.redirect("pending", code=code, state=state)
+        return p.redirect("error", native)
+    return p.redirect("pending", native, code=code, state=state)
 
 
 async def complete_signin(p: OAuthProvider, db, data: dict) -> dict:
@@ -142,9 +145,17 @@ async def complete_signin(p: OAuthProvider, db, data: dict) -> dict:
         return failed
     logger.info("Linked %s account %s for %s", p.label, provider_user_id, user_uid)
 
-    # Link mode already has a session, so no new token is handed back.
-    result = {} if linked_user_uid else {"token": create_session_token(user_uid, settings.SESSION_SECRET)}
-    return {"status": "success", "message": f"{p.label} connected.", "data": result}
+    connected = {"status": "success", "message": f"{p.label} connected.", "data": {}}
+    if linked_user_uid:
+        # Link mode already has a session, so no new token is handed back.
+        return connected
+
+    user = await fetch_one(db, user_queries.GET_BY_UID, user_uid)
+    if not user:
+        logger.warning("%s is linked to a missing account %s", p.label, user_uid)
+        return failed
+    connected["data"]["token"] = create_session_token(user, settings.SESSION_SECRET)
+    return connected
 
 
 async def _resolve_user(p: OAuthProvider, db, provider_user_id: str, profile: dict) -> str:

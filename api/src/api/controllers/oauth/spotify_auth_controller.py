@@ -27,8 +27,8 @@ def is_configured() -> bool:
     return oauth_signin.is_configured(PROVIDER)
 
 
-def build_authorize_url(user_uid: str | None, handoff: str) -> str | None:
-    return oauth_signin.build_authorize_url(PROVIDER, user_uid, handoff)
+def build_authorize_url(user_uid: str | None, handoff: str, native: bool = False) -> str | None:
+    return oauth_signin.build_authorize_url(PROVIDER, user_uid, handoff, native)
 
 
 def callback_redirect(code: str | None, state: str | None, error: str | None) -> str:

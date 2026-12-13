@@ -32,8 +32,13 @@ UPDATE_NOTIFY_EMAIL = """
     UPDATE users SET notify_email = ? WHERE uid = ?
 """
 
+# A new password also signs out every existing session.
 UPDATE_PASSWORD = """
-    UPDATE users SET password_hash = ? WHERE uid = ?
+    UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE uid = ?
+"""
+
+REVOKE_SESSIONS = """
+    UPDATE users SET session_version = session_version + 1 WHERE uid = ?
 """
 
 UPDATE_EMAIL = """

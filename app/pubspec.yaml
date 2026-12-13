@@ -14,7 +14,7 @@ dependencies:
   simple_icons: ^14.0.0
   google_fonts: ^6.2.1
   receive_sharing_intent: ^1.8.1
-  app_links: ^6.3.2
+  app_links: ^7.0.0
   share_plus: ^10.1.4
   shared_preferences: ^2.3.2
   web: ^1.1.0

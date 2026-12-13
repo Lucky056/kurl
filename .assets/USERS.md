@@ -6,7 +6,7 @@ Deezer sign-in was removed (Deezer closed new app registration, so it could neve
 
 ## Auth
 
-Session: stateless JWT, `Authorization: Bearer <token>`, signed with `SESSION_SECRET`, 30 days, no revocation (logout is client-side discard). Separate from the shared `X-API-Key` admin check in `middleware/auth.py`.
+Session: JWT, `Authorization: Bearer <token>`, signed with `SESSION_SECRET`, 30 days. Each carries the account's `session_version`, checked on every request. A password change, a password reset or `logout-all` raises it, which revokes every earlier session. Plain logout is client-side discard. Separate from the shared `X-API-Key` admin check in `middleware/auth.py`.
 
 Password hashing: `hashlib.pbkdf2_hmac("sha256", ...)`, 120,000 iterations.
 
@@ -21,9 +21,10 @@ Password hashing: `hashlib.pbkdf2_hmac("sha256", ...)`, 120,000 iterations.
 | `POST /api/auth/verify-email` | Public | `{token}` |
 | `POST /api/auth/resend-verification` | Session | |
 | `GET /api/auth/profile` | Session | |
-| `PATCH /api/auth/profile` | Session | `{email?, username?, preferredPlatform?, notifyEmail?, password?}`. `email` only settable once (accounts with no email, e.g. SoundCloud sign-in) |
+| `POST /api/auth/logout-all` | Session | Revokes every session, including this one |
+| `PATCH /api/auth/profile` | Session | `{email?, username?, preferredPlatform?, notifyEmail?, password?}`. Changing `password` also returns a new `token`. `email` only settable once (accounts with no email, e.g. SoundCloud sign-in) |
 | `GET/DELETE /api/auth/spotify` | Session | Status / disconnect |
-| `GET /api/auth/spotify/start` | Optional | Session present -> link mode, absent -> sign-in |
+| `GET /api/auth/spotify/start` | Optional | Session present -> link mode, absent -> sign-in. `?client=native` returns to the mobile app at `kurl://settings` |
 | `GET /api/auth/spotify/callback` | Public | Provider's own redirect, forwards `code` and `state` to the app |
 | `POST /api/auth/spotify/callback` | State token and handoff | `{code, state, handoff}` -> `{token}`, or `{}` in link mode |
 | `GET/DELETE /api/auth/soundcloud` | Session | Same shape as Spotify |
@@ -52,7 +53,7 @@ One flow, two modes, shared across all three providers: an existing session on `
 
 State/CSRF token: `utils/oauth_state.py`, stateless signed JWT, 10 min expiry, signed with `SESSION_SECRET`. Optional `user_uid` claim = link mode. Optional `verifier` claim carries a PKCE code verifier for providers that need one back at token exchange (SoundCloud).
 
-`/start` also returns a random `handoff`, which the app keeps in browser storage. The state carries only its hash. The callback sends `code` and `state` to the app, and the app posts them back with the handoff to get a session token, so only the browser that started a sign-in can finish it.
+`/start` also returns a random `handoff`, which the app keeps in browser storage. The state carries only its hash. The callback sends `code` and `state` to the app, and the app posts them back with the handoff to get a session token, so only the browser or app that started a sign-in can finish it.
 
 | | Spotify | SoundCloud | Google (YouTube) |
 |---|---|---|---|
@@ -82,7 +83,7 @@ On send, when the recipient has `notify_email = 1` and an email address, a best-
 
 | Table | Key columns |
 |---|---|
-| `users` | `uid`, `email` (nullable), `username`, `password_hash` (nullable), `preferred_platform`, `email_verified_at`, `notify_email` |
+| `users` | `uid`, `email` (nullable), `username`, `password_hash` (nullable), `preferred_platform`, `email_verified_at`, `notify_email`, `session_version` |
 | `friends` | `uid`, `requester_uid`, `addressee_uid`, `status` (pending/accepted), `responded_at` |
 | `threads` | `uid`, `user_a_uid`, `user_b_uid` (sorted pair, unique), `last_message_at`, `last_read_a_at`, `last_read_b_at` |
 | `messages` | `uid`, `thread_uid`, `sender_uid`, `body` (nullable), `kurl` (nullable JSON), `kurl_recipient` (nullable JSON) |
@@ -91,7 +92,7 @@ On send, when the recipient has `notify_email = 1` and an email address, a best-
 | `soundcloud_accounts` | `user_uid` (unique), `soundcloud_user_id`, `display_name`, `access_token`, `refresh_token`, `expires_at`, `scope` |
 | `google_accounts` | `user_uid` (unique), `google_user_id`, `display_name`, `access_token`, `refresh_token` (nullable), `expires_at`, `scope` |
 
-No migration runner. Schema files are applied to D1 by hand (`wrangler d1 execute --file=...`). Apply `friends`, `threads` then `messages` in that order (`messages` has a foreign key to `threads`). `notify_email` is added to existing databases with `ALTER TABLE users ADD COLUMN notify_email INTEGER NOT NULL DEFAULT 1`.
+No migration runner. Schema files are applied to D1 by hand (`wrangler d1 execute --file=...`). Apply `friends`, `threads` then `messages` in that order (`messages` has a foreign key to `threads`). `notify_email` is added to existing databases with `ALTER TABLE users ADD COLUMN notify_email INTEGER NOT NULL DEFAULT 1`, and `session_version` with `ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0`.
 
 ## Known gaps
 

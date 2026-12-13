@@ -28,6 +28,8 @@ def _fetch_one_stub(by_soundcloud_user_id=None):
     async def _stub(db, sql, *params):
         if "soundcloud_user_id" in sql:
             return by_soundcloud_user_id
+        if "WHERE uid" in sql:
+            return {"uid": params[0], "session_version": 0}
         return None
 
     return _stub
