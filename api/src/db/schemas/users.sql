@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
     preferred_platform  TEXT,
     email_verified_at   TEXT,
     notify_email        INTEGER NOT NULL DEFAULT 1,
+    session_version     INTEGER NOT NULL DEFAULT 0,
     created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 

@@ -186,12 +186,21 @@ class _ProfileViewState extends State<ProfileView> {
     );
   }
 
-  Future<void> _confirmDisconnect(String name, Future<void> Function() onDisconnect) async {
+  Future<void> _logoutAll() async {
+    try {
+      await AuthService.logoutAll();
+      widget.onLogout();
+    } catch (_) {
+      if (mounted) showToast(context, 'Could not sign out everywhere');
+    }
+  }
+
+  Future<void> _confirm(String title, String action, Future<void> Function() onConfirmed) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF141414),
-        title: Text('Disconnect $name?', style: const TextStyle(color: Color(0xFFE5E5E5))),
+        title: Text(title, style: const TextStyle(color: Color(0xFFE5E5E5))),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -199,12 +208,12 @@ class _ProfileViewState extends State<ProfileView> {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Disconnect', style: TextStyle(color: errorRed)),
+            child: Text(action, style: const TextStyle(color: errorRed)),
           ),
         ],
       ),
     );
-    if (confirmed == true) await onDisconnect();
+    if (confirmed == true) await onConfirmed();
   }
 
   @override
@@ -364,6 +373,15 @@ class _ProfileViewState extends State<ProfileView> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () => _confirm('Sign out on every device?', 'Sign out', _logoutAll),
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 0)),
+                      child: const Text(
+                        'Sign out everywhere',
+                        style: TextStyle(fontSize: 12, color: Color(0xFF888888)),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 24),
@@ -394,7 +412,7 @@ class _ProfileViewState extends State<ProfileView> {
                             connected: _accounts[provider]!.connected,
                             busy: _connecting.contains(provider),
                             onTap: _accounts[provider]!.connected
-                                ? () => _confirmDisconnect(provider.label, () => _disconnect(provider))
+                                ? () => _confirm('Disconnect ${provider.label}?', 'Disconnect', () => _disconnect(provider))
                                 : () => _connect(provider),
                           ),
                       ],

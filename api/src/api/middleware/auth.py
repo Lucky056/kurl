@@ -19,6 +19,7 @@ PUBLIC_PATHS = {
     "/api/auth/reset-password",
     "/api/auth/verify-email",
     "/api/auth/resend-verification",
+    "/api/auth/logout-all",
     "/api/auth/profile",
     "/api/kurls",
     "/api/auth/spotify",

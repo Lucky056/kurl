@@ -20,6 +20,9 @@ from app.config import DESCRIPTION, NAME, VERSION
 from clients import cache
 from clients.platforms import apple, deezer, spotify, tidal
 from utils.http.response import json_error, json_response, parse_json_body
+from utils.logging import get_logger
+
+logger = get_logger()
 
 _routes = []
 _start_time = time.time()
@@ -112,7 +115,11 @@ async def _post_kurl(db, request, **kwargs):
 
     # Public endpoint regardless of login -- a session, if present, only
     # adds best-effort history recording on top of the same result.
-    user_uid = get_session_user_uid(request)
+    try:
+        user_uid = await get_session_user_uid(db, request)
+    except Exception as e:
+        logger.warning("Session lookup failed, kurling signed out: %s", e)
+        user_uid = None
     return await kurl_service.kurl(
         str(url), target_platform, no_cache=no_cache, db=db, user_uid=user_uid, save_history=save_history
     )
@@ -149,6 +156,11 @@ async def _auth_verify_email(db, request, **kwargs):
 @route("POST", "/api/auth/resend-verification")
 async def _auth_resend_verification(db, request, **kwargs):
     return await auth.resend_verification(db, request)
+
+
+@route("POST", "/api/auth/logout-all")
+async def _auth_logout_all(db, request, **kwargs):
+    return await auth.logout_all(db, request)
 
 
 @route("GET", "/api/auth/profile")

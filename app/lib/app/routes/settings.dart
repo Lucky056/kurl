@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:kurl/app/routes/settings/auth_form.dart';
 import 'package:kurl/app/routes/settings/profile_view.dart';
@@ -10,12 +14,12 @@ import 'package:kurl/utils/url_state.dart';
 
 // Lazy, so it runs once per page load. A deep link can mount this screen more
 // than once, and the provider's code only works once.
-final Future<String?> _streamingReturn = _finishStreamingAuth();
+final Future<String?> _webReturn = _finishStreamingAuth(Uri.base);
 
-/// Completes a streaming sign-in when the URL is a provider's return
+/// Completes a streaming sign-in when [uri] is a provider's return
 /// (?spotify=pending&code=...). Returns the message to show, if any.
-Future<String?> _finishStreamingAuth() async {
-  final params = Uri.base.queryParameters;
+Future<String?> _finishStreamingAuth(Uri uri) async {
+  final params = uri.queryParameters;
   for (final provider in StreamingProvider.values) {
     final status = params[provider.key];
     if (status == null) continue;
@@ -43,15 +47,30 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   KurlUser? _user;
   bool _loading = true;
+  StreamSubscription<Uri>? _linkSub;
 
   @override
   void initState() {
     super.initState();
-    _loadProfile();
+    _loadProfile(_webReturn);
+    if (!kIsWeb) _linkSub = AppLinks().uriLinkStream.listen(_handleLink, onError: (_) {});
   }
 
-  Future<void> _loadProfile() async {
-    final returnMessage = await _streamingReturn;
+  @override
+  void dispose() {
+    _linkSub?.cancel();
+    super.dispose();
+  }
+
+  // The mobile app gets its streaming sign-in return as kurl://settings?...
+  void _handleLink(Uri uri) {
+    if (uri.scheme != 'kurl' || uri.host != 'settings') return;
+    setState(() => _loading = true);
+    _loadProfile(_finishStreamingAuth(uri));
+  }
+
+  Future<void> _loadProfile(Future<String?> streamingReturn) async {
+    final returnMessage = await streamingReturn;
 
     final verifyToken = Uri.base.queryParameters['verify'];
     if (verifyToken != null) {

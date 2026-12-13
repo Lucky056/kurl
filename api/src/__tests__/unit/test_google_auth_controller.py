@@ -31,6 +31,8 @@ def _fetch_one_stub(by_google_user_id=None, by_email=None):
             return by_google_user_id
         if "WHERE email" in sql:
             return by_email
+        if "WHERE uid" in sql:
+            return {"uid": params[0], "session_version": 0}
         return None
 
     return _stub
@@ -81,6 +83,14 @@ class TestSignIn:
             _configured_settings(mock_settings)
             url = google_auth_controller.callback_redirect(code="a/code&x", state="a-state", error=None)
         assert url == "https://kurl.fromlost.com/settings?google=pending&code=a%2Fcode%26x&state=a-state"
+
+    @pytest.mark.parametrize("code, error, status", [("a-code", None, "pending"), (None, "access_denied", "error")])
+    def test_mobile_sign_in_returns_to_the_app(self, code, error, status):
+        with patch("api.controllers.oauth.oauth_signin.settings") as mock_settings:
+            _configured_settings(mock_settings)
+            state = create_oauth_state("test-secret", _HANDOFF, native=True)
+            url = google_auth_controller.callback_redirect(code=code, state=state, error=error)
+        assert url.startswith(f"kurl://settings?google={status}")
 
     @pytest.mark.parametrize("handoff", ["another-browser", "", None])
     @pytest.mark.parametrize("user_uid", [None, "USR_LINKED"])

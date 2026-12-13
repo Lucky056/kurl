@@ -59,6 +59,12 @@ async def resend_verification(db, request, user_uid):
 
 
 @with_session
+async def logout_all(db, request, user_uid):
+    result = await auth_controller.logout_all(db, user_uid)
+    return respond(result, _ERROR_STATUS)
+
+
+@with_session
 async def get_profile(db, request, user_uid):
     result = await auth_controller.get_me(db, user_uid)
     return respond(result, _ERROR_STATUS)

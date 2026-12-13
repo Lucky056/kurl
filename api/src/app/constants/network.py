@@ -21,6 +21,9 @@ ALLOWED_ORIGINS = [
 ]
 
 APP_BASE_URL = "https://kurl.fromlost.com"
+# Mobile app link for OAuth returns -- the scheme is registered in the Android
+# manifest and Info.plist.
+NATIVE_APP_REDIRECT_URL = "kurl://settings"
 EMAIL_FROM = "kurl@fromlost.com"
 
 CORS_HEADERS = {

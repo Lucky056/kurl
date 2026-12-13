@@ -40,6 +40,7 @@ _ADMIN = {
 }
 _SESSION = {
     ("POST", "/api/auth/resend-verification"),
+    ("POST", "/api/auth/logout-all"),
     ("GET", "/api/auth/profile"),
     ("PATCH", "/api/auth/profile"),
     ("GET", "/api/auth/spotify"),
@@ -143,6 +144,9 @@ class TestSessionRoutes:
     @pytest.fixture(autouse=True)
     def _session_signing(self, monkeypatch):
         monkeypatch.setenv("SESSION_SECRET", _SIGNING_KEY)
+
+    def test_session_is_not_mistaken_for_an_admin_key(self, method, pattern):
+        assert _authenticate(pattern, {"Authorization": "Bearer a-session"}) is None
 
     @pytest.mark.parametrize("headers", [_NO_KEY, _WRONG_KEY, _RIGHT_KEY, _RIGHT_BEARER])
     async def test_admin_key_is_not_a_session(self, method, pattern, headers):
