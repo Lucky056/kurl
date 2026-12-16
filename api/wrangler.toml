@@ -10,7 +10,7 @@ directory = "src/public"
 # Self-hosting: replace id with the one from `pywrangler kv namespace create CACHE`.
 [[kv_namespaces]]
 binding = "CACHE"
-id = "6992aaa34a2b4899a4f43305bb5c63d5"
+id = "e59646db99d24f788f352d23c2b715b6"
 
 # Per-IP limit on /api/kurl, counted per Cloudflare location. period must be 10 or 60.
 # namespace_id is any integer unique to the Cloudflare account.
@@ -23,16 +23,6 @@ namespace_id = "1001"
   period = 60
 
 # Self-hosting: only used for account emails, remove for a resolver-only instance.
-[[send_email]]
-name = "EMAIL"
-
-# Self-hosting: only used for accounts and analytics. Replace database_id, or
-# remove for a resolver-only instance.
-[[d1_databases]]
-binding = "kurl"
-database_name = "kurl"
-database_id = "32af40a9-051b-4e7b-9a11-eca5e1ce7440"
-
 [[rules]]
 type = "Text"
 globs = ["src/public/**/*.html", "src/public/**/*.css", "src/public/**/*.js", "src/public/**/*.json", "src/public/**/*.ico"]
